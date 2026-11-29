@@ -1,5 +1,5 @@
 // Service Worker para suporte a PWA (Progressive Web App)
-const CACHE_NAME = 'cotafacil-pwa-v3';
+const CACHE_NAME = 'cotafacil-pwa-v4';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
