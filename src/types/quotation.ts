@@ -1,3 +1,5 @@
+export type TieBreakerMode = 'alphabetical' | 'most_wins' | `supplier:${string}`;
+
 export interface Supplier {
   id: string;
   name: string;
@@ -11,6 +13,7 @@ export interface ProductItem {
   description: string; // "Lista de Faltas" / Produto
   unit: string;        // "UN", "CX", "KG", "MT", "PC"
   prices: Record<string, number | null>; // supplierId -> unit price
+  preferredWinnerSupplierId?: string; // optional manual tie-break winner when tied for lowest price
   images?: Record<string, string>; // supplierId -> extracted thumbnail URL
   brands?: Record<string, string>; // supplierId -> product brand quoted by supplier
 }

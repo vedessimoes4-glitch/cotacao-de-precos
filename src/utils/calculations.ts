@@ -1,4 +1,4 @@
-import { ProductItem, Supplier, CalculatedItem, SupplierOrderSummary } from '../types/quotation';
+import { ProductItem, Supplier, CalculatedItem, SupplierOrderSummary, TieBreakerMode } from '../types/quotation';
 
 export function formatBRL(value: number | null | undefined): string {
   if (value === null || value === undefined || isNaN(value)) {
@@ -40,7 +40,8 @@ export function sortSuppliersAlphabetically<T extends { name: string }>(supplier
 
 export function calculateQuotation(
   products: ProductItem[],
-  suppliers: Supplier[]
+  suppliers: Supplier[],
+  tieBreakerMode: TieBreakerMode = 'alphabetical'
 ): {
   calculatedItems: CalculatedItem[];
   supplierOrders: SupplierOrderSummary[];
@@ -58,12 +59,12 @@ export function calculateQuotation(
   let grandTotalHighest = 0;
   let itemsWithWinnerCount = 0;
 
-  const calculatedItems: CalculatedItem[] = products.map((product) => {
+  // First pass: collect min/max prices and all tied lowest-price suppliers per product
+  const rawEvaluations = products.map((product) => {
     let minPrice: number | null = null;
     let maxPrice: number | null = null;
     let winningSupplierIds: string[] = [];
 
-    // Evaluate all valid prices for this product (ties resolve alphabetically)
     for (const supplier of sortedSuppliers) {
       const price = product.prices[supplier.id];
       if (price !== null && price !== undefined && price > 0) {
@@ -80,32 +81,83 @@ export function calculateQuotation(
       }
     }
 
-    const isTie = winningSupplierIds.length > 1;
-    const winnerSupplierId = winningSupplierIds.length > 0 ? winningSupplierIds[0] : null;
-    const winnerSupplier = winnerSupplierId ? supplierMap.get(winnerSupplierId) : null;
-    const totalLowest = minPrice !== null ? minPrice * (product.quantity || 1) : 0;
-
-    if (minPrice !== null) {
-      grandTotalLowest += totalLowest;
-      itemsWithWinnerCount++;
-      if (maxPrice !== null) {
-        grandTotalHighest += maxPrice * (product.quantity || 1);
-      } else {
-        grandTotalHighest += totalLowest;
-      }
-    }
-
-    return {
-      ...product,
-      lowestPrice: minPrice,
-      winnerSupplierId,
-      winnerSupplierName: winnerSupplier ? winnerSupplier.name : null,
-      isTie,
-      tiedSupplierIds: winningSupplierIds,
-      totalLowest,
-      highestPrice: maxPrice,
-    };
+    return { product, minPrice, maxPrice, winningSupplierIds };
   });
+
+  // Track exclusive (non-tied) and total lowest-price wins per supplier for 'most_wins' automatic tie-breaking
+  const exclusiveWins = new Map<string, number>();
+  const totalLowestWins = new Map<string, number>();
+  sortedSuppliers.forEach((s) => {
+    exclusiveWins.set(s.id, 0);
+    totalLowestWins.set(s.id, 0);
+  });
+
+  for (const ev of rawEvaluations) {
+    if (ev.winningSupplierIds.length === 1) {
+      const id = ev.winningSupplierIds[0];
+      exclusiveWins.set(id, (exclusiveWins.get(id) || 0) + 1);
+    }
+    for (const id of ev.winningSupplierIds) {
+      totalLowestWins.set(id, (totalLowestWins.get(id) || 0) + 1);
+    }
+  }
+
+  const prioritySupplierId = tieBreakerMode.startsWith('supplier:')
+    ? tieBreakerMode.slice('supplier:'.length)
+    : null;
+
+  // Second pass: resolve winner using manual tie preference or automatic tie-breaker strategy
+  const calculatedItems: CalculatedItem[] = rawEvaluations.map(
+    ({ product, minPrice, maxPrice, winningSupplierIds }) => {
+      const isTie = winningSupplierIds.length > 1;
+      let winnerSupplierId: string | null = null;
+
+      if (winningSupplierIds.length === 1) {
+        winnerSupplierId = winningSupplierIds[0];
+      } else if (winningSupplierIds.length > 1) {
+        if (
+          product.preferredWinnerSupplierId &&
+          winningSupplierIds.includes(product.preferredWinnerSupplierId)
+        ) {
+          winnerSupplierId = product.preferredWinnerSupplierId;
+        } else if (prioritySupplierId && winningSupplierIds.includes(prioritySupplierId)) {
+          winnerSupplierId = prioritySupplierId;
+        } else if (tieBreakerMode === 'most_wins') {
+          winnerSupplierId = [...winningSupplierIds].sort((a, b) => {
+            const diffExcl = (exclusiveWins.get(b) || 0) - (exclusiveWins.get(a) || 0);
+            if (diffExcl !== 0) return diffExcl;
+            return (totalLowestWins.get(b) || 0) - (totalLowestWins.get(a) || 0);
+          })[0];
+        } else {
+          winnerSupplierId = winningSupplierIds[0];
+        }
+      }
+
+      const winnerSupplier = winnerSupplierId ? supplierMap.get(winnerSupplierId) : null;
+      const totalLowest = minPrice !== null ? minPrice * (product.quantity || 1) : 0;
+
+      if (minPrice !== null) {
+        grandTotalLowest += totalLowest;
+        itemsWithWinnerCount++;
+        if (maxPrice !== null) {
+          grandTotalHighest += maxPrice * (product.quantity || 1);
+        } else {
+          grandTotalHighest += totalLowest;
+        }
+      }
+
+      return {
+        ...product,
+        lowestPrice: minPrice,
+        winnerSupplierId,
+        winnerSupplierName: winnerSupplier ? winnerSupplier.name : null,
+        isTie,
+        tiedSupplierIds: winningSupplierIds,
+        totalLowest,
+        highestPrice: maxPrice,
+      };
+    }
+  );
 
   const totalSavings = Math.max(0, grandTotalHighest - grandTotalLowest);
   const savingsPercentage =

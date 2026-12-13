@@ -8,15 +8,20 @@ import {
   Copy, 
   PackageCheck,
   Phone,
-  Trash2
+  Trash2,
+  ArrowLeftRight
 } from 'lucide-react';
-import { SupplierOrderSummary } from '../types/quotation';
+import { Supplier, SupplierOrderSummary, TieBreakerMode } from '../types/quotation';
 import { formatBRL } from '../utils/calculations';
 import { generateWhatsAppMessage, openWhatsAppWeb } from '../utils/whatsappFormatter';
 import { exportSupplierOrderToExcel } from '../utils/excelUtils';
 
 interface SupplierOrdersViewProps {
   supplierOrders: SupplierOrderSummary[];
+  suppliers: Supplier[];
+  tieBreakerMode: TieBreakerMode;
+  onChangeTieBreakerMode: (mode: TieBreakerMode) => void;
+  onSelectTiedWinner: (productId: string, supplierId: string) => void;
   onPrintOrder: (order: SupplierOrderSummary) => void;
   onDeleteItem: (productId: string) => void;
   onBackToTable: () => void;
@@ -24,6 +29,10 @@ interface SupplierOrdersViewProps {
 
 export const SupplierOrdersView: React.FC<SupplierOrdersViewProps> = ({
   supplierOrders,
+  suppliers,
+  tieBreakerMode,
+  onChangeTieBreakerMode,
+  onSelectTiedWinner,
   onPrintOrder,
   onDeleteItem,
   onBackToTable,
@@ -39,6 +48,10 @@ export const SupplierOrdersView: React.FC<SupplierOrdersViewProps> = ({
 
   const grandTotal = supplierOrders.reduce((sum, order) => sum + order.totalOrderAmount, 0);
   const totalItemsCount = supplierOrders.reduce((sum, order) => sum + order.totalItemsCount, 0);
+  const tiedItemsCount = supplierOrders.reduce(
+    (sum, order) => sum + order.items.filter((entry) => entry.item.isTie).length,
+    0
+  );
 
   if (supplierOrders.length === 0) {
     return (
@@ -97,6 +110,33 @@ export const SupplierOrdersView: React.FC<SupplierOrdersViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Automatic Tie-Breaker Bar when ties exist */}
+      {tiedItemsCount > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-amber-950">
+            <span className="font-bold">
+              {tiedItemsCount} {tiedItemsCount === 1 ? 'item empatado' : 'itens empatados'} no menor preço:
+            </span>{' '}
+            <span className="text-amber-800">
+              troque um item clicando no botão ao lado do produto ou escolha uma regra automática para redistribuir os pedidos.
+            </span>
+          </div>
+          <select
+            value={tieBreakerMode}
+            onChange={(e) => onChangeTieBreakerMode(e.target.value as TieBreakerMode)}
+            className="text-xs bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 font-semibold text-amber-950 focus:outline-hidden focus:ring-2 focus:ring-amber-500 cursor-pointer shrink-0"
+          >
+            <option value="alphabetical">Desempate: Alfabético</option>
+            <option value="most_wins">Automático: Concentrar em quem ganhou mais</option>
+            {suppliers.map((s) => (
+              <option key={s.id} value={`supplier:${s.id}`}>
+                Priorizar nos empates: {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Grid of Individual Supplier Orders */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -165,7 +205,28 @@ export const SupplierOrdersView: React.FC<SupplierOrdersViewProps> = ({
                           {entry.item.unit || 'UN'}
                         </td>
                         <td className="py-2 font-medium text-slate-800 pr-2">
-                          {entry.item.description}
+                          <div>{entry.item.description}</div>
+                          {entry.item.isTie && entry.item.tiedSupplierIds.length > 1 && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1">
+                              {entry.item.tiedSupplierIds
+                                .filter((id) => id !== order.supplier.id)
+                                .map((otherSupId) => {
+                                  const otherSup = suppliers.find((s) => s.id === otherSupId);
+                                  return (
+                                    <button
+                                      key={otherSupId}
+                                      type="button"
+                                      onClick={() => onSelectTiedWinner(entry.item.id, otherSupId)}
+                                      title={`Mesmo menor preço em ${otherSup?.name}. Clique para mover este item para o pedido de ${otherSup?.name}.`}
+                                      className="inline-flex items-center gap-1 text-[10px] font-semibold bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded-sm transition-colors cursor-pointer"
+                                    >
+                                      <ArrowLeftRight className="w-2.5 h-2.5" />
+                                      <span>Mover p/ {otherSup?.name || 'outro'}</span>
+                                    </button>
+                                  );
+                                })}
+                            </div>
+                          )}
                         </td>
                         <td className="py-2 text-right font-mono tabular-nums text-slate-700">
                           {formatBRL(entry.unitPrice)}

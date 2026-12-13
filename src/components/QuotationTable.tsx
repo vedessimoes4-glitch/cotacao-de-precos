@@ -11,9 +11,10 @@ import {
   Copy,
   Eraser,
   RotateCcw,
-  X
+  X,
+  ArrowLeftRight
 } from 'lucide-react';
-import { Supplier, ProductItem, CalculatedItem } from '../types/quotation';
+import { Supplier, ProductItem, CalculatedItem, TieBreakerMode } from '../types/quotation';
 import { formatBRL } from '../utils/calculations';
 import { extractProductBrand } from '../utils/productMatcher';
 
@@ -37,6 +38,9 @@ interface QuotationTableProps {
   onOpenAddSupplier: () => void;
   onDeleteSupplier: (supplierId: string) => void;
   onEditSupplier: (supplier: Supplier) => void;
+  tieBreakerMode: TieBreakerMode;
+  onChangeTieBreakerMode: (mode: TieBreakerMode) => void;
+  onSelectTiedWinner: (productId: string, supplierId: string) => void;
   grandTotalLowest: number;
 }
 
@@ -60,6 +64,9 @@ export const QuotationTable: React.FC<QuotationTableProps> = ({
   onOpenAddSupplier,
   onDeleteSupplier,
   onEditSupplier,
+  tieBreakerMode,
+  onChangeTieBreakerMode,
+  onSelectTiedWinner,
   grandTotalLowest,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -115,6 +122,8 @@ export const QuotationTable: React.FC<QuotationTableProps> = ({
     return item.winnerSupplierId === selectedWinnerFilter;
   });
 
+  const tiedItemsCount = calculatedItems.filter((item) => item.isTie).length;
+
   // Calculate sum of each supplier column across all items
   const supplierTotalSums: Record<string, number> = {};
   const supplierWonSums: Record<string, number> = {};
@@ -169,6 +178,32 @@ export const QuotationTable: React.FC<QuotationTableProps> = ({
               </option>
             ))}
           </select>
+
+          {/* Automatic Tie-Breaker Rule Selector */}
+          <div className="flex items-center gap-1.5">
+            <select
+              value={tieBreakerMode}
+              onChange={(e) => onChangeTieBreakerMode(e.target.value as TieBreakerMode)}
+              title="Regra automática para escolher o fornecedor quando houver empate no menor preço"
+              className={`text-xs border rounded-lg px-2.5 py-1.5 font-medium focus:outline-hidden focus:ring-2 focus:ring-slate-900 cursor-pointer ${
+                tiedItemsCount > 0
+                  ? 'bg-amber-50 border-amber-300 text-amber-950'
+                  : 'bg-white border-slate-200 text-slate-700'
+              }`}
+            >
+              <option value="alphabetical">
+                Desempate: Alfabético{tiedItemsCount > 0 ? ` (${tiedItemsCount})` : ''}
+              </option>
+              <option value="most_wins">
+                Desempate Automático: Quem ganhou mais
+              </option>
+              {suppliers.map((s) => (
+                <option key={s.id} value={`supplier:${s.id}`}>
+                  Priorizar nos empates: {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {/* Quick Actions */}
@@ -426,20 +461,56 @@ export const QuotationTable: React.FC<QuotationTableProps> = ({
                     {/* Vencedor (Fornecedor com Menor Preço) */}
                     <td className="p-1.5 border-r border-slate-200 text-center bg-slate-50/50">
                       {item.winnerSupplierName ? (
-                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 font-semibold text-[11px] border border-emerald-200">
-                          <Trophy className="w-3 h-3 text-emerald-700 shrink-0" />
-                          <span className="truncate max-w-[100px]">
-                            {item.winnerSupplierName}
-                          </span>
-                          {item.isTie && (
-                            <span
-                              className="text-[9px] bg-amber-200 text-amber-900 px-1 rounded-sm ml-0.5"
-                              title="Houve empate com outro(s) fornecedor(es)"
-                            >
-                              Empate
+                        item.isTie && item.tiedSupplierIds.length > 1 ? (
+                          (() => {
+                            const currentIdx = item.winnerSupplierId
+                              ? item.tiedSupplierIds.indexOf(item.winnerSupplierId)
+                              : 0;
+                            const nextSupplierId =
+                              item.tiedSupplierIds[
+                                (Math.max(0, currentIdx) + 1) % item.tiedSupplierIds.length
+                              ];
+                            const nextSupplierName =
+                              suppliers.find((s) => s.id === nextSupplierId)?.name || 'próximo';
+
+                            return (
+                              <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-900 font-semibold text-[11px] border border-emerald-200">
+                                <Trophy className="w-3 h-3 text-emerald-700 shrink-0" />
+                                <select
+                                  value={item.winnerSupplierId || ''}
+                                  onChange={(e) => onSelectTiedWinner(item.id, e.target.value)}
+                                  title="Escolher fornecedor vencedor deste empate"
+                                  className="bg-transparent font-semibold text-emerald-900 max-w-[105px] truncate cursor-pointer focus:outline-hidden"
+                                >
+                                  {item.tiedSupplierIds.map((supId) => {
+                                    const sup = suppliers.find((s) => s.id === supId);
+                                    return (
+                                      <option key={supId} value={supId} className="text-slate-900 bg-white">
+                                        {sup?.name || supId}
+                                      </option>
+                                    );
+                                  })}
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectTiedWinner(item.id, nextSupplierId)}
+                                  title={`Empate! Clique para trocar para ${nextSupplierName}`}
+                                  className="inline-flex items-center gap-0.5 text-[9px] bg-amber-200 hover:bg-amber-300 text-amber-950 px-1.5 py-0.5 rounded-sm transition-colors cursor-pointer shrink-0"
+                                >
+                                  <span>Empate</span>
+                                  <ArrowLeftRight className="w-2.5 h-2.5" />
+                                </button>
+                              </div>
+                            );
+                          })()
+                        ) : (
+                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 font-semibold text-[11px] border border-emerald-200">
+                            <Trophy className="w-3 h-3 text-emerald-700 shrink-0" />
+                            <span className="truncate max-w-[100px]">
+                              {item.winnerSupplierName}
                             </span>
-                          )}
-                        </div>
+                          </div>
+                        )
                       ) : (
                         <span className="text-slate-400 text-xs italic">Sem cotação</span>
                       )}

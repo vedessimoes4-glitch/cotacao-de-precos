@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ProductItem, Supplier, SupplierOrderSummary } from './types/quotation';
+import { ProductItem, Supplier, SupplierOrderSummary, TieBreakerMode } from './types/quotation';
 import { INITIAL_SUPPLIERS, INITIAL_PRODUCTS } from './data/initialData';
 import {
   calculateQuotation,
@@ -33,6 +33,7 @@ import { MobileAccessModal } from './components/MobileAccessModal';
 
 const STORAGE_KEY_PRODUCTS = 'cotafacil_products_v1';
 const STORAGE_KEY_SUPPLIERS = 'cotafacil_suppliers_v1';
+const STORAGE_KEY_TIE_BREAKER = 'cotafacil_tie_breaker_v1';
 
 export default function App() {
   // Load state from localStorage or initial datasets
@@ -65,6 +66,13 @@ export default function App() {
   const [printOrder, setPrintOrder] = useState<SupplierOrderSummary | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [lastAddedProductId, setLastAddedProductId] = useState<string | null>(null);
+  const [tieBreakerMode, setTieBreakerMode] = useState<TieBreakerMode>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_TIE_BREAKER);
+      if (saved) return saved as TieBreakerMode;
+    } catch {}
+    return 'alphabetical';
+  });
 
   const [catalogMemory, setCatalogMemory] = useState<MemorizedProductEntry[]>(() =>
     loadProductCatalogMemory()
@@ -119,6 +127,14 @@ export default function App() {
     setCatalogMemory(updatedCatalog);
   }, [products]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_TIE_BREAKER, tieBreakerMode);
+    } catch (e) {
+      console.error(e);
+    }
+  }, [tieBreakerMode]);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
@@ -134,8 +150,8 @@ export default function App() {
     savingsPercentage,
     itemsWithWinnerCount,
   } = useMemo(() => {
-    return calculateQuotation(products, suppliers);
-  }, [products, suppliers]);
+    return calculateQuotation(products, suppliers, tieBreakerMode);
+  }, [products, suppliers, tieBreakerMode]);
 
   // Product manipulations
   const handleUpdateProduct = (id: string, updates: Partial<ProductItem>) => {
@@ -189,6 +205,38 @@ export default function App() {
     showToast('Item removido do mapa (mantido na lista de produtos salva).');
   };
 
+  const handleChangeTieBreakerMode = (mode: TieBreakerMode) => {
+    setTieBreakerMode(mode);
+    // Clear per-row manual overrides so the selected automatic tie-break rule updates all tied items immediately
+    setProducts((prev) =>
+      prev.some((p) => p.preferredWinnerSupplierId)
+        ? prev.map((p) =>
+            p.preferredWinnerSupplierId ? { ...p, preferredWinnerSupplierId: undefined } : p
+          )
+        : prev
+    );
+    if (mode === 'most_wins') {
+      showToast('Desempate automático: priorizando fornecedores com mais itens ganhos.');
+    } else if (mode.startsWith('supplier:')) {
+      const targetName = suppliers.find((s) => s.id === mode.slice('supplier:'.length))?.name;
+      showToast(`Desempate automático: priorizando ${targetName || 'fornecedor'} nos empates.`);
+    } else {
+      showToast('Desempate automático definido para ordem alfabética.');
+    }
+  };
+
+  const handleSelectTiedWinner = (productId: string, supplierId: string) => {
+    setProducts((prev) =>
+      prev.map((p) =>
+        p.id === productId ? { ...p, preferredWinnerSupplierId: supplierId } : p
+      )
+    );
+    const targetName = suppliers.find((s) => s.id === supplierId)?.name;
+    if (targetName) {
+      showToast(`Vencedor do empate alterado para ${targetName}.`);
+    }
+  };
+
   const handleClearProductPrices = (id: string) => {
     setProducts((prev) =>
       prev.map((p) =>
@@ -196,6 +244,7 @@ export default function App() {
           ? {
               ...p,
               prices: {},
+              preferredWinnerSupplierId: undefined,
               images: undefined,
               brands: undefined,
             }
@@ -210,6 +259,7 @@ export default function App() {
       prev.map((p) => ({
         ...p,
         prices: {},
+        preferredWinnerSupplierId: undefined,
         images: undefined,
         brands: undefined,
       }))
@@ -302,6 +352,9 @@ export default function App() {
 
   const handleDeleteSupplier = (supplierId: string) => {
     setSuppliers((prev) => prev.filter((s) => s.id !== supplierId));
+    if (tieBreakerMode === `supplier:${supplierId}`) {
+      setTieBreakerMode('alphabetical');
+    }
     // Clean up prices, images, and brands for that supplier
     setProducts((prev) =>
       prev.map((p) => {
@@ -317,6 +370,8 @@ export default function App() {
         return {
           ...p,
           prices: newPrices,
+          preferredWinnerSupplierId:
+            p.preferredWinnerSupplierId === supplierId ? undefined : p.preferredWinnerSupplierId,
           images: newImages && Object.keys(newImages).length > 0 ? newImages : undefined,
           brands: newBrands && Object.keys(newBrands).length > 0 ? newBrands : undefined,
         };
@@ -679,6 +734,9 @@ export default function App() {
               setSupplierToEdit(sup);
               setIsNewSupplierOpen(true);
             }}
+            tieBreakerMode={tieBreakerMode}
+            onChangeTieBreakerMode={handleChangeTieBreakerMode}
+            onSelectTiedWinner={handleSelectTiedWinner}
             grandTotalLowest={grandTotalLowest}
           />
         )}
@@ -686,6 +744,10 @@ export default function App() {
         {activeTab === 'orders' && (
           <SupplierOrdersView
             supplierOrders={supplierOrders}
+            suppliers={suppliers}
+            tieBreakerMode={tieBreakerMode}
+            onChangeTieBreakerMode={handleChangeTieBreakerMode}
+            onSelectTiedWinner={handleSelectTiedWinner}
             onPrintOrder={(order) => setPrintOrder(order)}
             onDeleteItem={handleDeleteProduct}
             onBackToTable={() => setActiveTab('table')}
