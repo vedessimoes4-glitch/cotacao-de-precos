@@ -502,7 +502,7 @@ export const QuotationTable: React.FC<QuotationTableProps> = ({
                                   });
                                 }}
                                 aria-label={`Ampliar foto de ${item.description} em ${supplier.name}`}
-                                className="w-7 h-7 rounded-xs border border-slate-200 bg-white shrink-0 flex items-center justify-center overflow-hidden hover:border-slate-500 hover:scale-105 transition-transform cursor-zoom-in shadow-2xs"
+                                className="w-6 h-8 aspect-[3/4] rounded-xs border border-slate-200 bg-white shrink-0 flex items-center justify-center overflow-hidden hover:border-slate-500 hover:scale-105 transition-transform cursor-zoom-in shadow-2xs"
                               >
                                 <img
                                   src={imageUrl}
@@ -688,22 +688,22 @@ export const QuotationTable: React.FC<QuotationTableProps> = ({
         </div>
       )}
 
-      {/* Floating Hover Image Preview on Price Cell */}
+      {/* Floating Hover Image Preview on Price Cell (3x4) */}
       {hoveredImagePreview && !zoomedImagePreview && (
         <div
-          className="fixed z-[60] pointer-events-none bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden w-72"
+          className="fixed z-[60] pointer-events-none bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden w-60"
           style={{
             left: Math.min(
               Math.max(12, hoveredImagePreview.rect.left),
-              window.innerWidth - 300
+              window.innerWidth - 252
             ),
             top:
-              hoveredImagePreview.rect.bottom + 8 + 340 > window.innerHeight
-                ? Math.max(12, hoveredImagePreview.rect.top - 344)
+              hoveredImagePreview.rect.bottom + 8 + 410 > window.innerHeight
+                ? Math.max(12, hoveredImagePreview.rect.top - 414)
                 : hoveredImagePreview.rect.bottom + 8,
           }}
         >
-          <div className="relative w-full h-56 p-3 bg-white flex items-center justify-center overflow-hidden border-b border-slate-100">
+          <div className="relative w-full aspect-[3/4] p-2 bg-white flex items-center justify-center overflow-hidden border-b border-slate-100">
             {hoveredImagePreview.brand && (
               <span className="absolute top-2 left-2 z-10 inline-flex items-center px-2 py-0.5 rounded-md bg-slate-900/85 backdrop-blur-xs text-white text-[10px] font-bold uppercase tracking-wider shadow-sm border border-white/15">
                 Marca: {hoveredImagePreview.brand}
@@ -733,7 +733,7 @@ export const QuotationTable: React.FC<QuotationTableProps> = ({
         </div>
       )}
 
-      {/* Click Enlarged Lightbox Modal */}
+      {/* Click Enlarged Lightbox Modal (3x4) */}
       {zoomedImagePreview && (
         <div
           onClick={() => setZoomedImagePreview(null)}
@@ -741,7 +741,7 @@ export const QuotationTable: React.FC<QuotationTableProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-sm w-full overflow-hidden"
           >
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50">
               <div className="min-w-0 pr-4">
@@ -761,7 +761,7 @@ export const QuotationTable: React.FC<QuotationTableProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="relative w-full h-80 sm:h-96 p-4 bg-white flex items-center justify-center overflow-hidden">
+            <div className="relative w-full aspect-[3/4] max-h-[70vh] p-3 bg-white flex items-center justify-center overflow-hidden mx-auto">
               {zoomedImagePreview.brand && (
                 <span className="absolute top-3 left-3 z-10 inline-flex items-center px-2.5 py-1 rounded-md bg-slate-900/85 backdrop-blur-xs text-white text-[11px] font-bold uppercase tracking-wider shadow-md border border-white/15">
                   Marca: {zoomedImagePreview.brand}

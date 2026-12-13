@@ -353,6 +353,9 @@ export default function App() {
       imageUrl?: string;
     }>
   ) => {
+    let createdCount = 0;
+    let updatedCount = 0;
+
     setProducts((prev) => {
       const nextProducts = prev.map((p) => ({
         ...p,
@@ -362,47 +365,53 @@ export default function App() {
       }));
 
       extractedItems.forEach((extracted) => {
+        // Explicit '' from AIExtractorModal means the user kept/chose "+ Novo produto (criar linha)".
+        // Respect that choice directly instead of silently hijacking via fuzzy/catalog fallbacks.
+        const isExplicitNew = extracted.matchedExistingId === '';
+
         // 1. Respect explicit/selected matchedExistingId
         let existingIdx = extracted.matchedExistingId
           ? nextProducts.findIndex((p) => p.id === extracted.matchedExistingId)
           : -1;
 
-        // 2. Fallback: exact trimmed description match
-        if (existingIdx === -1) {
-          existingIdx = nextProducts.findIndex(
-            (p) =>
-              p.description.toLowerCase().trim() ===
-              extracted.productName.toLowerCase().trim()
-          );
-        }
-
-        // 3. Fallback: memorized correspondences (persisted even after products are deleted)
-        if (existingIdx === -1) {
-          const memId = findMemorizedProductMatch(
-            extracted.productName,
-            nextProducts.map((p) => ({
-              id: p.id,
-              name: p.description,
-              quantity: p.quantity,
-            }))
-          );
-          if (memId) {
-            existingIdx = nextProducts.findIndex((p) => p.id === memId);
+        if (!isExplicitNew) {
+          // 2. Fallback: exact trimmed description match
+          if (existingIdx === -1) {
+            existingIdx = nextProducts.findIndex(
+              (p) =>
+                p.description.toLowerCase().trim() ===
+                extracted.productName.toLowerCase().trim()
+            );
           }
-        }
 
-        // 4. Fallback: brand-agnostic intelligent product matching (respecting unlinked pairs)
-        if (existingIdx === -1) {
-          const allowedCandidates = nextProducts
-            .filter((p) => !isCorrespondenceRejected(extracted.productName, p.description))
-            .map((p) => ({
-              id: p.id,
-              name: p.description,
-              quantity: p.quantity,
-            }));
-          const matchedId = findBestProductMatch(extracted.productName, allowedCandidates);
-          if (matchedId) {
-            existingIdx = nextProducts.findIndex((p) => p.id === matchedId);
+          // 3. Fallback: memorized correspondences (persisted even after products are deleted)
+          if (existingIdx === -1) {
+            const memId = findMemorizedProductMatch(
+              extracted.productName,
+              nextProducts.map((p) => ({
+                id: p.id,
+                name: p.description,
+                quantity: p.quantity,
+              }))
+            );
+            if (memId) {
+              existingIdx = nextProducts.findIndex((p) => p.id === memId);
+            }
+          }
+
+          // 4. Fallback: brand-agnostic intelligent product matching (respecting unlinked pairs)
+          if (existingIdx === -1) {
+            const allowedCandidates = nextProducts
+              .filter((p) => !isCorrespondenceRejected(extracted.productName, p.description))
+              .map((p) => ({
+                id: p.id,
+                name: p.description,
+                quantity: p.quantity,
+              }));
+            const matchedId = findBestProductMatch(extracted.productName, allowedCandidates);
+            if (matchedId) {
+              existingIdx = nextProducts.findIndex((p) => p.id === matchedId);
+            }
           }
         }
 
@@ -422,9 +431,10 @@ export default function App() {
             ...(resolvedBrand ? { [supplierId]: resolvedBrand } : {}),
           };
 
-          // Same product (even if different brand): apply unit price, thumbnail & brand on the same row
+          // Preserve existing map quantity, unit and description — only apply supplier price, image & brand
           nextProducts[existingIdx] = {
             ...nextProducts[existingIdx],
+            quantity: nextProducts[existingIdx].quantity,
             prices: {
               ...nextProducts[existingIdx].prices,
               [supplierId]: extracted.unitPrice,
@@ -432,21 +442,23 @@ export default function App() {
             ...(Object.keys(mergedImages).length > 0 ? { images: mergedImages } : {}),
             ...(Object.keys(mergedBrands).length > 0 ? { brands: mergedBrands } : {}),
           };
+          updatedCount++;
         } else {
-          // Check memorized product catalog before creating a brand-new row
-          const savedCatalog = loadProductCatalogMemory();
-          let catalogMatch = extracted.matchedExistingId
-            ? savedCatalog.find((c) => c.id === extracted.matchedExistingId)
-            : undefined;
+          // Check memorized product catalog only when not explicitly marked as a brand-new product
+          const savedCatalog = !isExplicitNew ? loadProductCatalogMemory() : [];
+          let catalogMatch =
+            !isExplicitNew && extracted.matchedExistingId
+              ? savedCatalog.find((c) => c.id === extracted.matchedExistingId)
+              : undefined;
 
-          if (!catalogMatch) {
+          if (!isExplicitNew && !catalogMatch) {
             const normExt = normalizeMemoryKey(extracted.productName);
             catalogMatch = savedCatalog.find(
               (c) => normalizeMemoryKey(c.description) === normExt
             );
           }
 
-          if (!catalogMatch && savedCatalog.length > 0) {
+          if (!isExplicitNew && !catalogMatch && savedCatalog.length > 0) {
             const catalogCandidates = savedCatalog.map((c) => ({
               id: c.id,
               name: c.description,
@@ -485,8 +497,9 @@ export default function App() {
               ...(extracted.imageUrl ? { images: { [supplierId]: extracted.imageUrl } } : {}),
               ...(resolvedBrand ? { brands: { [supplierId]: resolvedBrand } } : {}),
             });
+            createdCount++;
           } else {
-            // Add as new product with total individual units (quantity * packQuantity)
+            // Create new product row in the map for new items after applying
             const totalUnits =
               (extracted.quantity > 0 ? extracted.quantity : 1) *
               (extracted.packQuantity && extracted.packQuantity > 0
@@ -504,6 +517,7 @@ export default function App() {
               ...(extracted.imageUrl ? { images: { [supplierId]: extracted.imageUrl } } : {}),
               ...(resolvedBrand ? { brands: { [supplierId]: resolvedBrand } } : {}),
             });
+            createdCount++;
           }
         }
       });
@@ -514,8 +528,10 @@ export default function App() {
     });
 
     const targetSupplier = suppliers.find((s) => s.id === supplierId);
+    const createdSuffix =
+      createdCount > 0 ? ` (${createdCount} novo(s) produto(s) criado(s) no mapa)` : '';
     showToast(
-      `Preços aplicados com sucesso na coluna de ${targetSupplier?.name || 'fornecedor'}!`
+      `Preços aplicados com sucesso na coluna de ${targetSupplier?.name || 'fornecedor'}!${createdSuffix}`
     );
     setActiveTab('table');
   };
@@ -671,6 +687,7 @@ export default function App() {
           <SupplierOrdersView
             supplierOrders={supplierOrders}
             onPrintOrder={(order) => setPrintOrder(order)}
+            onDeleteItem={handleDeleteProduct}
             onBackToTable={() => setActiveTab('table')}
           />
         )}

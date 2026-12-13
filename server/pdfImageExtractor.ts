@@ -164,13 +164,13 @@ function encodeRawImageToPng(
   const cw = Math.max(4, cropX1 - cropX0);
   const ch = Math.max(4, cropY1 - cropY0);
 
-  // 2. Target dimensions: preserve high-res up to 720px, cleanly upscale small PDF thumbnails up to 440px
+  // 2. Target dimensions: preserve high-res up to 960px, cleanly upscale small PDF thumbnails up to 640px for crisp 3x4 display
   const longest = Math.max(cw, ch);
   let scale = 1;
   if (longest > maxDim) {
     scale = maxDim / longest;
-  } else if (longest < 440) {
-    scale = Math.min(4, 440 / longest);
+  } else if (longest < 640) {
+    scale = Math.min(4, 640 / longest);
   }
 
   const dw = Math.max(1, Math.round(cw * scale));
@@ -338,7 +338,7 @@ function encodeRawImageToPng(
   ihdr[11] = 0;
   ihdr[12] = 0;
 
-  const idat = zlib.deflateSync(raw, { level: 6 });
+  const idat = zlib.deflateSync(raw, { level: 2 });
   return Buffer.concat([
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     pngChunk('IHDR', ihdr),
@@ -717,7 +717,7 @@ export async function attachPdfProductImages<T extends AttachableQuotationItem>(
           imgObj.width,
           imgObj.height,
           imgObj.kind,
-          720
+          960
         );
         if (pngBuf) {
           const hash = crypto

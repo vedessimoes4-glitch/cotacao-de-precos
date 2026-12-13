@@ -127,7 +127,38 @@ export const AIExtractorModal: React.FC<AIExtractorModalProps> = ({
 
       const reader = new FileReader();
       reader.onload = () => {
-        setPreviewDataUrl(reader.result as string);
+        const rawDataUrl = reader.result as string;
+        if (isPdfFile) {
+          setPreviewDataUrl(rawDataUrl);
+          return;
+        }
+        // Downscale/compress large camera photos in browser so AI Vision upload & analysis is much faster
+        const img = new Image();
+        img.onload = () => {
+          const MAX_DIM = 1800;
+          let { width, height } = img;
+          if (width <= MAX_DIM && height <= MAX_DIM && file.size <= 450 * 1024) {
+            setPreviewDataUrl(rawDataUrl);
+            return;
+          }
+          const scale = Math.min(1, MAX_DIM / Math.max(width, height));
+          const targetW = Math.max(1, Math.round(width * scale));
+          const targetH = Math.max(1, Math.round(height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            setPreviewDataUrl(rawDataUrl);
+            return;
+          }
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          setPreviewDataUrl(canvas.toDataURL('image/jpeg', 0.85));
+        };
+        img.onerror = () => setPreviewDataUrl(rawDataUrl);
+        img.src = rawDataUrl;
       };
       reader.readAsDataURL(file);
     }
@@ -182,6 +213,8 @@ export const AIExtractorModal: React.FC<AIExtractorModalProps> = ({
           }
         } else if (previewDataUrl && previewDataUrl.includes(';base64,')) {
           const parts = previewDataUrl.split(';base64,');
+          const dataUrlMime = parts[0].replace(/^data:/, '');
+          if (dataUrlMime) mimeType = dataUrlMime;
           base64Clean = parts[1];
         }
       }
@@ -736,7 +769,7 @@ Item 6: CAIXA D'ÁGUA 500L COM TAMPA - Qtd: 2 UN - Valor Total: R$ 490,00`);
                                       price: item.unitPrice,
                                     })
                                   }
-                                  className="w-9 h-9 rounded-md border border-slate-200 bg-white shrink-0 flex items-center justify-center overflow-hidden hover:border-slate-400 cursor-zoom-in shadow-2xs"
+                                  className="w-9 h-12 aspect-[3/4] rounded-md border border-slate-200 bg-white shrink-0 flex items-center justify-center overflow-hidden hover:border-slate-400 cursor-zoom-in shadow-2xs"
                                 >
                                   <img
                                     src={item.imageUrl}
@@ -886,50 +919,63 @@ Item 6: CAIXA D'ÁGUA 500L COM TAMPA - Qtd: 2 UN - Valor Total: R$ 490,00`);
         </div>
 
         {/* Modal Footer */}
-        {extractedData && (
-          <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
-            <span className="text-xs text-slate-500">
-              Os preços unitários calculados serão lançados na coluna de{' '}
-              <strong>
-                {suppliers.find((s) => s.id === selectedSupplierId)?.name}
-              </strong>
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={onClose}
-                className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleApply}
-                disabled={extractedData.items.length === 0}
-                className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed rounded-lg transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
-              >
-                <span>Aplicar Preços Unitários no Mapa</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+        {extractedData && (() => {
+          const newItemsCount = extractedData.items.filter((it) => !it.matchedExistingId).length;
+          return (
+            <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
+              <span className="text-xs text-slate-500">
+                Os preços unitários calculados serão lançados na coluna de{' '}
+                <strong>
+                  {suppliers.find((s) => s.id === selectedSupplierId)?.name}
+                </strong>
+                {newItemsCount > 0 && (
+                  <>
+                    {' '}e{' '}
+                    <strong className="text-slate-800">
+                      {newItemsCount} {newItemsCount === 1 ? 'novo produto será criado' : 'novos produtos serão criados'}
+                    </strong>{' '}
+                    no mapa
+                  </>
+                )}
+                .
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={onClose}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  onClick={handleApply}
+                  disabled={extractedData.items.length === 0}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed rounded-lg transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+                >
+                  <span>Aplicar Preços Unitários no Mapa</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
 
-      {/* Floating Hover Preview */}
+      {/* Floating Hover Preview (3x4) */}
       {hoveredThumb && !zoomedThumb && (
         <div
-          className="fixed z-[70] pointer-events-none bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden w-72"
+          className="fixed z-[70] pointer-events-none bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden w-60"
           style={{
             left: Math.min(
               Math.max(12, hoveredThumb.rect.left),
-              window.innerWidth - 300
+              window.innerWidth - 252
             ),
             top:
-              hoveredThumb.rect.bottom + 8 + 330 > window.innerHeight
-                ? Math.max(12, hoveredThumb.rect.top - 334)
+              hoveredThumb.rect.bottom + 8 + 410 > window.innerHeight
+                ? Math.max(12, hoveredThumb.rect.top - 414)
                 : hoveredThumb.rect.bottom + 8,
           }}
         >
-          <div className="relative w-full h-56 p-3 bg-white flex items-center justify-center overflow-hidden border-b border-slate-100">
+          <div className="relative w-full aspect-[3/4] p-2 bg-white flex items-center justify-center overflow-hidden border-b border-slate-100">
             {hoveredThumb.brand && (
               <span className="absolute top-2 left-2 z-10 inline-flex items-center px-2 py-0.5 rounded-md bg-slate-900/85 backdrop-blur-xs text-white text-[10px] font-bold uppercase tracking-wider shadow-sm border border-white/15">
                 Marca: {hoveredThumb.brand}
@@ -952,7 +998,7 @@ Item 6: CAIXA D'ÁGUA 500L COM TAMPA - Qtd: 2 UN - Valor Total: R$ 490,00`);
         </div>
       )}
 
-      {/* Click Enlarged Lightbox */}
+      {/* Click Enlarged Lightbox (3x4) */}
       {zoomedThumb && (
         <div
           onClick={() => setZoomedThumb(null)}
@@ -960,7 +1006,7 @@ Item 6: CAIXA D'ÁGUA 500L COM TAMPA - Qtd: 2 UN - Valor Total: R$ 490,00`);
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-sm w-full overflow-hidden"
           >
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50">
               <span className="text-xs font-bold text-slate-900 truncate pr-4">
@@ -974,7 +1020,7 @@ Item 6: CAIXA D'ÁGUA 500L COM TAMPA - Qtd: 2 UN - Valor Total: R$ 490,00`);
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="relative w-full h-80 sm:h-96 p-4 bg-white flex items-center justify-center overflow-hidden">
+            <div className="relative w-full aspect-[3/4] max-h-[70vh] p-3 bg-white flex items-center justify-center overflow-hidden mx-auto">
               {zoomedThumb.brand && (
                 <span className="absolute top-3 left-3 z-10 inline-flex items-center px-2.5 py-1 rounded-md bg-slate-900/85 backdrop-blur-xs text-white text-[11px] font-bold uppercase tracking-wider shadow-md border border-white/15">
                   Marca: {zoomedThumb.brand}

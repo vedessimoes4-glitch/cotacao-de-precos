@@ -1038,33 +1038,30 @@ app.post('/api/extract-quotation', async (req, res) => {
 
     // Step 2: Try Gemini API for images, WhatsApp text, or general/unrecognized PDF layouts
     if (!result && ai) {
-      const promptText = `
-Você é um especialista em auditoria de pedidos de venda, notas fiscais e cotações de distribuidores no Brasil.
-Analise com extrema precisão este documento enviado pelo fornecedor (${supplierName || 'Fornecedor'}).
+      const existingList = Array.isArray(existingProducts) ? existingProducts : [];
+      const compactExistingText =
+        existingList.length > 0
+          ? existingList
+              .slice(0, 220)
+              .map((p: any) => `${p.id}|${String(p.name || '').trim()}`)
+              .join('\n')
+          : '';
 
-Lista de produtos já cadastrados no mapa de cotação para correspondência (matchedExistingId):
-${JSON.stringify(existingProducts || [], null, 2)}
-
-REGRAS CRÍTICAS DE EXTRAÇÃO (LEIA COM ATENÇÃO):
-1. NÃO inclua linhas de cabeçalho, rodapé, "Total", "Total Líquido", "Total ST", "Total NF", "Outras Despesas", "Frete", "Chave de autenticação" ou "Impostos" como produtos. Extraia TODOS os produtos/itens reais de TODAS as páginas da tabela (não omita itens quando houver dezenas de linhas; se houver quebra de página no meio da descrição, junte a continuação na descrição do item).
-2. Para cada produto real:
-   - "productName": Descrição limpa do produto (SEM incluir o número sequencial "#", número do item SAP como "000010", código do produto como "10022017", código de barras de 13 dígitos ou código da embalagem como "UN-12UN" se estiver em coluna separada).
-   - "unit": Unidade de venda (ex: "UN", "PC", "CX", "PCT", "KG", "BR", "RL"). Em códigos como "UN-12UN" ou "PC-12UN", a unidade é "UN" ou "PC".
-   - "quantity": Quantidade faturada/cotada daquele item no documento (ex: coluna QTDE./Quantid., podendo ser decimal como 0,5 ou 0,25).
-     ATENÇÃO PARA ESPELHO DA ORDEM / SAP (ex: FORTLEV com "0 / 50 UN"): quando a quantidade vier no formato "A / B UN" (atendido / solicitado), a quantidade cotada do item é B (o número após a barra, ex: 50), NUNCA 0! Não confunda o número da linha (# / 000010) ou código do produto com a quantidade.
-   - "totalItemPrice": Valor TOTAL FINAL da linha daquele item (coluna PREÇO TOTAL / VALOR TOTAL, já incluindo IPI/ST quando houver, e NUNCA a coluna de imposto ST isolada nem o Preço Unitário sem impostos).
-   - "packQuantity": Quantidade de peças dentro de cada embalagem:
-     - Se a unidade de cobrança for "ct" (cento), "packQuantity" DEVE SER 100 (ex: 0,5 ct = 50 peças).
-     - Se "quantity" estiver contando caixas/pacotes fechados (ex: "2 CX" de "PARAFUSO CX C/ 100 UN", "1 PT" de "PORCA ... C/200", ou "12 PC" de "pacote com 50 peças"), use o múltiplo do pacote (ex: 100, 200 ou 50).
-     - Em pedidos tipo ION SISTEMAS / MERCANTE ("UN-12UN", "PC-12UN"), FORTLEV / SAP ("Emb. 0", "U.M. UN"), ou itens vendidos individualmente com indicação apenas de caixa master ("embalagem com 12 peças", "display com 6 peças" quando quantity é múltiplo), "packQuantity" DEVE SER 1.
-   - "unitPrice": Preço unitário por unidade individual já com impostos incluídos, calculado obrigatoriamente por:
-     unitPrice = totalItemPrice / (quantity * packQuantity).
-   - "calculationNote": Memória clara do cálculo (ex: "R$ 23,86 ÷ 50 un = R$ 0,48/un" ou "R$ 200,00 ÷ (2 cx × 100 un) = R$ 1,00/un").
-   - "matchedExistingId": ID do item correspondente em existingProducts, ou "" se for produto novo. IGNORE diferenças de marca/fabricante (FORTLEV, AMANCO, KRONA, TIGRE, MULTILIT, PLASTILIT, VONDER, BRASCOLA, etc.), códigos de catálogo e zeros à esquerda (DN 50 = 050MM = 50MM). Produtos equivalentes de marcas diferentes SÃO O MESMO PRODUTO (ex: "TE ESG SN DN 50 FORTLEV" corresponde a "TE ESGOTO 050MM AMANCO" e "Tê para esgoto, DN 50, KRONA"; "ADAPTADOR SOLD CURTO 20X1/2 FORTLEV" corresponde a "Adaptador soldável curto, 20 x 1/2, KRONA"). Só NÃO associe se mudar bitola/medida/ângulo/tipo (20mm ≠ 25mm, Joelho 90° ≠ 45°, Normal ≠ Redução, Esgoto ≠ Soldável).
-3. Identifique "supplierName" (o nome da distribuidora/fornecedor emissor no documento, ex: "FORTLEV - BA" ou "MERCANTE...", e não o nome do cliente comprador!).
-4. Preencha "documentTotal" com o Total Geral / Total NF se informado, e "otherExpenses" apenas se houver frete/despesas extras fora do total dos itens (se ST já estiver somado em cada Preço Total, não coloque Total ST em otherExpenses).
-${rawText ? `\nTexto extraído do documento:\n${rawText}` : ''}
-`;
+      const promptText = `Você é um auditor preciso de cotações e pedidos de venda no Brasil.
+Extraia TODOS os itens reais do orçamento do fornecedor (${supplierName || 'Fornecedor'}).
+${compactExistingText ? `\nProdutos do mapa (id|descrição) para preencher matchedExistingId:\n${compactExistingText}\n` : ''}
+REGRAS:
+1. Ignore cabeçalhos, rodapés, Total, Total Líquido, Total ST, Total NF, Outras Despesas, Frete e Impostos. Extraia TODOS os itens de todas as páginas (junte descrições quebradas).
+2. Por item:
+   - "productName": Descrição limpa (sem #, nº SAP como 000010, código, EAN ou embalagem separada).
+   - "unit": Unidade ("UN", "PC", "CX", "PCT", "KG", "BR", "RL", etc.).
+   - "quantity": Quantidade cotada/faturada (em "A / B UN" do SAP use B).
+   - "totalItemPrice": Valor TOTAL FINAL da linha já com IPI/ST.
+   - "packQuantity": 100 para "CT" (cento); múltiplo da embalagem quando quantity contar caixas/pacotes fechados (ex: 2 CX C/ 100 -> 100); 1 quando quantity já está em unidades individuais (ex: "UN-12UN", "Emb. 0", "U.M. UN").
+   - "unitPrice": totalItemPrice / (quantity * packQuantity).
+   - "matchedExistingId": id correspondente acima (ou "" se novo), ignorando marca (FORTLEV, AMANCO, KRONA, TIGRE, VONDER, etc.), códigos e zeros à esquerda (DN 50 = 050MM = 50MM). Nunca associe se mudar bitola/medida/ângulo/tipo.
+3. Preencha "supplierName" (distribuidor emissor, não comprador), "documentTotal" e "otherExpenses" (apenas frete/despesa extra fora dos itens).
+${rawText ? `\nDocumento:\n${rawText}` : ''}`;
 
       const contents: any[] = [];
 
@@ -1087,7 +1084,7 @@ ${rawText ? `\nTexto extraído do documento:\n${rawText}` : ''}
           console.log(`Enviando para Gemini com modelo: ${model}...`);
 
           const timeoutPromise = new Promise((_, reject) =>
-            setTimeout(() => reject(new Error(`Timeout no modelo ${model}`)), 25000)
+            setTimeout(() => reject(new Error(`Timeout no modelo ${model}`)), 20000)
           );
 
           const apiCall = ai.models.generateContent({
@@ -1095,50 +1092,30 @@ ${rawText ? `\nTexto extraído do documento:\n${rawText}` : ''}
             contents: { parts: contents },
             config: {
               systemInstruction:
-                'Você é um auditor de cotações e pedidos comerciais. Nunca divida duas vezes por embalagens quando a coluna QTDE. já está em unidades individuais (como em EMBALAGEM UN-12UN onde PREÇO/EMBALAGEM = PREÇO UN.).',
+                'Extraia JSON compacto de cotações. Nunca divida duas vezes por embalagens quando QTDE já estiver em unidades individuais.',
               responseMimeType: 'application/json',
               ...(model === 'gemini-3.8-flash'
-                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
                 : {}),
               responseSchema: {
                 type: Type.OBJECT,
                 properties: {
-                  supplierName: {
-                    type: Type.STRING,
-                    description: 'Nome do fornecedor/distribuidora identificado no documento',
-                  },
-                  otherExpenses: {
-                    type: Type.NUMBER,
-                    description: 'Valor de frete ou outras despesas extras do pedido, se houver',
-                  },
-                  documentTotal: {
-                    type: Type.NUMBER,
-                    description: 'Valor total geral do documento, se informado',
-                  },
+                  supplierName: { type: Type.STRING },
+                  otherExpenses: { type: Type.NUMBER },
+                  documentTotal: { type: Type.NUMBER },
                   items: {
                     type: Type.ARRAY,
-                    description: 'Lista de itens reais do orçamento/pedido',
                     items: {
                       type: Type.OBJECT,
                       properties: {
                         productName: { type: Type.STRING },
-                        unit: { type: Type.STRING, description: 'Unidade (UN, PC, CX, etc.)' },
-                        quantity: { type: Type.NUMBER, description: 'Quantidade cotada' },
-                        packQuantity: {
-                          type: Type.NUMBER,
-                          description: '1 quando quantity já está em unidades individuais; >1 apenas quando quantity conta caixas/pacotes fechados',
-                        },
-                        totalItemPrice: { type: Type.NUMBER, description: 'Valor total da linha do item' },
-                        unitPrice: {
-                          type: Type.NUMBER,
-                          description: 'Preço unitário = totalItemPrice / (quantity * packQuantity)',
-                        },
-                        calculationNote: { type: Type.STRING },
+                        unit: { type: Type.STRING },
+                        quantity: { type: Type.NUMBER },
+                        packQuantity: { type: Type.NUMBER },
+                        totalItemPrice: { type: Type.NUMBER },
+                        unitPrice: { type: Type.NUMBER },
                         matchedExistingId: { type: Type.STRING },
-                        brand: {
-                          type: Type.STRING,
-                          description: 'Marca ou fabricante do produto (ex: TIGRE, AMANCO, FORTLEV, VONDER), se informada',
-                        },
+                        brand: { type: Type.STRING },
                       },
                       required: ['productName', 'quantity', 'packQuantity', 'totalItemPrice', 'unitPrice'],
                     },
@@ -1154,13 +1131,13 @@ ${rawText ? `\nTexto extraído do documento:\n${rawText}` : ''}
           const parsed = JSON.parse(jsonStr);
 
           if (parsed && Array.isArray(parsed.items) && parsed.items.length > 0) {
-            // Re-enforce clean math and brand-agnostic fallback matching on every item returned
-            const existingList = Array.isArray(existingProducts) ? existingProducts : [];
+            // Re-enforce clean math, calculationNote, and brand-agnostic fallback matching on every item returned
             const validIds = new Set(existingList.map((p: any) => p.id));
             parsed.items = parsed.items.map((item: any) => {
               const qty = item.quantity && item.quantity > 0 ? item.quantity : 1;
               const packQty = item.packQuantity && item.packQuantity > 0 ? item.packQuantity : 1;
               const total = item.totalItemPrice || 0;
+              const unit = item.unit || 'UN';
               const computedUnit = Number((total / (qty * packQty)).toFixed(2));
               const validGeminiMatch =
                 item.matchedExistingId && validIds.has(item.matchedExistingId)
@@ -1168,14 +1145,19 @@ ${rawText ? `\nTexto extraído do documento:\n${rawText}` : ''}
                   : '';
               const matchedExistingId =
                 validGeminiMatch || findBestProductMatch(item.productName || '', existingList);
+              const calculationNote =
+                packQty > 1
+                  ? `R$ ${total.toFixed(2)} ÷ (${qty} × ${packQty} un) = R$ ${computedUnit.toFixed(2)}/un`
+                  : `R$ ${total.toFixed(2)} ÷ ${qty} ${unit.toLowerCase()} = R$ ${computedUnit.toFixed(2)}/un`;
               return {
                 ...item,
                 brand: extractProductBrand(item.productName || '', item.brand),
-                unit: item.unit || 'UN',
+                unit,
                 quantity: qty,
                 packQuantity: packQty,
                 totalItemPrice: total,
                 unitPrice: computedUnit,
+                calculationNote,
                 matchedExistingId,
               };
             });

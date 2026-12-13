@@ -6,9 +6,9 @@ import {
   Printer, 
   Check, 
   Copy, 
-  Share2,
   PackageCheck,
-  Phone
+  Phone,
+  Trash2
 } from 'lucide-react';
 import { SupplierOrderSummary } from '../types/quotation';
 import { formatBRL } from '../utils/calculations';
@@ -18,12 +18,14 @@ import { exportSupplierOrderToExcel } from '../utils/excelUtils';
 interface SupplierOrdersViewProps {
   supplierOrders: SupplierOrderSummary[];
   onPrintOrder: (order: SupplierOrderSummary) => void;
+  onDeleteItem: (productId: string) => void;
   onBackToTable: () => void;
 }
 
 export const SupplierOrdersView: React.FC<SupplierOrdersViewProps> = ({
   supplierOrders,
   onPrintOrder,
+  onDeleteItem,
   onBackToTable,
 }) => {
   const [copiedSupplierId, setCopiedSupplierId] = useState<string | null>(null);
@@ -150,6 +152,7 @@ export const SupplierOrdersView: React.FC<SupplierOrdersViewProps> = ({
                       <th className="pb-2">Produto</th>
                       <th className="pb-2 text-right">Preço Unit.</th>
                       <th className="pb-2 text-right">Subtotal</th>
+                      <th className="pb-2 w-10 text-center">Excluir</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -169,6 +172,17 @@ export const SupplierOrdersView: React.FC<SupplierOrdersViewProps> = ({
                         </td>
                         <td className="py-2 text-right font-mono tabular-nums font-semibold text-emerald-700">
                           {formatBRL(entry.subtotal)}
+                        </td>
+                        <td className="py-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() => onDeleteItem(entry.item.id)}
+                            title="Excluir item do pedido (remove do mapa mantendo na lista salva)"
+                            aria-label={`Excluir ${entry.item.description} do pedido`}
+                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-sm transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </td>
                       </tr>
                     ))}
