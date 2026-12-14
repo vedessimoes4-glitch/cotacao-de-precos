@@ -122,7 +122,19 @@ export const QuotationTable: React.FC<QuotationTableProps> = ({
     return item.winnerSupplierId === selectedWinnerFilter;
   });
 
-  const tiedItemsCount = calculatedItems.filter((item) => item.isTie).length;
+  const tiedCountBySupplierId = new Map<string, number>();
+  let tiedItemsCount = 0;
+  calculatedItems.forEach((item) => {
+    if (item.isTie && item.tiedSupplierIds.length > 1) {
+      tiedItemsCount++;
+      item.tiedSupplierIds.forEach((supId) => {
+        tiedCountBySupplierId.set(supId, (tiedCountBySupplierId.get(supId) || 0) + 1);
+      });
+    }
+  });
+  const tiedSuppliers = suppliers.filter(
+    (s) => tiedCountBySupplierId.has(s.id) || tieBreakerMode === `supplier:${s.id}`
+  );
 
   // Calculate sum of each supplier column across all items
   const supplierTotalSums: Record<string, number> = {};
@@ -197,11 +209,14 @@ export const QuotationTable: React.FC<QuotationTableProps> = ({
               <option value="most_wins">
                 Desempate Automático: Quem ganhou mais
               </option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={`supplier:${s.id}`}>
-                  Priorizar nos empates: {s.name}
-                </option>
-              ))}
+              {tiedSuppliers.map((s) => {
+                const count = tiedCountBySupplierId.get(s.id) || 0;
+                return (
+                  <option key={s.id} value={`supplier:${s.id}`}>
+                    Priorizar nos empates: {s.name}{count > 0 ? ` (${count})` : ''}
+                  </option>
+                );
+              })}
             </select>
           </div>
         </div>
